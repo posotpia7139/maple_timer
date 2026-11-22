@@ -3,6 +3,7 @@ let countdownSeconds = 0;
 let animationId;
 let randomSoundIntervalId;
 let timerWorker;
+let lastBeepedCycle = 0;
 let lastVolumeFeedbackSoundTime = 0; // 볼륨 조절 피드백음 1.5초 이내 반복 방지용
 
 // ===== Web Worker (백그라운드 타이머) =====
@@ -184,16 +185,24 @@ function getCycleState(elapsedSeconds) {
 }
 
 function startTimer() {
+    // Ignore duplicate start events while the timer is already running.
+    if (animationId) return;
     specifiedDuration = readDuration();
     startTime = Date.now();
+    lastBeepedCycle = 0;
     initWebAudio();
     timerWorker.postMessage('start');
 
     // 백그라운드(Worker): 사이클 완료 알림음
     timerWorker.onmessage = function(e) {
         if (e.data !== 'tick') return;
-        const state = getCycleState(Math.floor((Date.now() - startTime) / 1000));
-        if (state.isBoundary) playSound(beepSound);
+        const elapsedSeconds = Math.floor((Date.now() - startTime) / 1000);
+        const state = getCycleState(elapsedSeconds);
+        const completedCycle = Math.floor(elapsedSeconds / specifiedDuration);
+        if (state.isBoundary && completedCycle > lastBeepedCycle) {
+            lastBeepedCycle = completedCycle;
+            playSound(beepSound);
+        }
         countdownSeconds = state.countdown;
     };
 
