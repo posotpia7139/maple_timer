@@ -16,11 +16,32 @@ body {
 
 .main-card {
     background-color: #1e1e1e;
-    padding: 20px;
+    padding: 16px;
     border-radius: 18px; /* 35px -> 18px */
     box-shadow: 0 15px 50px rgba(0, 0, 0, 0.7);
     border: 1px solid #333;
     overflow: hidden;
+}
+
+.main-card.settings-ready {
+    animation: settingsReveal 400ms ease-out;
+}
+
+@keyframes settingsReveal {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .main-card.settings-ready {
+        animation: none;
+    }
 }
 
 /* 메인 타이머 영역 */
@@ -28,7 +49,7 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 15px;
+    gap: 10px;
     padding: 10px 10px 0 10px;
     min-width: 340px;
 }
@@ -104,7 +125,7 @@ body {
 /* 볼륨 슬라이더 - 프리미엄 통합 바 디자인 */
 .volume-row {
     width: 220px; /* 너비를 줄여 더 컴팩트하게 조정 */
-    margin: 0 auto 20px auto; /* 하단 마진 20px로 조정 */
+    margin: 0 auto 12px auto;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -119,6 +140,76 @@ body {
 .volume-row:hover {
     background: rgba(55, 55, 55, 0.9);
     border-color: rgba(255, 204, 0, 0.3);
+}
+
+.effect-option {
+    width: 100%;
+    margin: 0;
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: #d7d7d7;
+    font-size: 0.875rem;
+    background: rgba(45, 45, 45, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 9px;
+    box-sizing: border-box;
+    cursor: pointer;
+}
+
+.effect-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.effect-icon {
+    font-size: 1rem;
+    line-height: 1;
+    filter: drop-shadow(0 0 4px rgba(255, 204, 0, 0.35));
+}
+
+.effect-option input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.switch-track {
+    width: 42px;
+    height: 22px;
+    flex-shrink: 0;
+    padding: 2px;
+    border-radius: 999px;
+    background: #4a4a4a;
+    box-sizing: border-box;
+    transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.switch-thumb {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #f2f2f2;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+    transition: transform 0.2s ease;
+}
+
+.effect-option input:checked + .switch-track {
+    background: #ffb300;
+    box-shadow: 0 0 10px rgba(255, 179, 0, 0.35);
+}
+
+.effect-option input:checked + .switch-track .switch-thumb {
+    transform: translateX(20px);
+}
+
+.effect-option input:focus-visible + .switch-track {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
 }
 
 .volume-icon {
@@ -237,6 +328,55 @@ body {
     border: 1.5px solid #fff;
 }
 
+.screen-effect {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    pointer-events: none;
+    opacity: 0;
+    background:
+        radial-gradient(circle at center, rgba(255, 255, 255, 0.7) 0%, rgba(255, 204, 0, 0.4) 22%, rgba(255, 128, 0, 0.18) 48%, transparent 72%);
+    mix-blend-mode: screen;
+}
+
+.screen-effect.active {
+    animation: timerCompleteEffect 850ms ease-out;
+}
+
+@keyframes timerCompleteEffect {
+    0% {
+        opacity: 0;
+        transform: scale(0.75);
+    }
+    18% {
+        opacity: 0.9;
+        transform: scale(1);
+    }
+    55% {
+        opacity: 0.35;
+        transform: scale(1.08);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.18);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .screen-effect.active {
+        animation: timerCompleteEffectReduced 500ms ease-out;
+    }
+
+    @keyframes timerCompleteEffectReduced {
+        0%, 100% {
+            opacity: 0;
+        }
+        25%, 55% {
+            opacity: 0.45;
+        }
+    }
+}
+
 /* 원형 타이머 */
 .timer-container {
     position: relative;
@@ -247,7 +387,9 @@ body {
 
 .progress-ring {
     transform: rotate(-90deg);
-    margin: 5px 0; /* 상하 마진 5px 추가 */
+    width: 250px;
+    height: 250px;
+    margin: 0;
 }
 
 .timer-text {

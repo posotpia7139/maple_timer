@@ -5,6 +5,7 @@ let randomSoundIntervalId;
 let timerWorker;
 let lastBeepedCycle = 0;
 let lastVolumeFeedbackSoundTime = 0; // 볼륨 조절 피드백음 1.5초 이내 반복 방지용
+let screenEffectHideTimeoutId = null;
 
 // ===== Web Worker (백그라운드 타이머) =====
 const workerCode = `
@@ -29,24 +30,24 @@ circle.style.strokeDashoffset = circumference;
 
 function setProgress(percent) {
     circle.style.strokeDashoffset = circumference - (percent / 100 * circumference);
+    circle.style.opacity = percent > 0 ? '1' : '0';
 }
 
-// START 시 노란 원을 일정한 속도로 채우는 애니메이션
-let ringFillAnimationId = null;
-const RING_FILL_DURATION_MS = 267;
-
-function animateRingFill() {
-    if (ringFillAnimationId) cancelAnimationFrame(ringFillAnimationId);
-    setProgress(0);
-    const start = performance.now();
-
-    function frame(now) {
-        const t = Math.min(1, (now - start) / RING_FILL_DURATION_MS);
-        setProgress(t * 100);
-        ringFillAnimationId = t < 1 ? requestAnimationFrame(frame) : null;
-    }
-
-    ringFillAnimationId = requestAnimationFrame(frame);
+function setProgressColor(progress) {
+    const colorStops = [
+        { progress: 0, rgb: [255, 204, 0] },
+        { progress: 0.5, rgb: [255, 120, 0] },
+        { progress: 1, rgb: [255, 48, 48] }
+    ];
+    const nextStopIndex = Math.max(1, colorStops.findIndex(stop => progress <= stop.progress));
+    const nextStop = colorStops[nextStopIndex];
+    const previousStop = colorStops[nextStopIndex - 1];
+    const segmentProgress = (progress - previousStop.progress) /
+        (nextStop.progress - previousStop.progress);
+    const rgb = previousStop.rgb.map((channel, index) =>
+        Math.round(channel + (nextStop.rgb[index] - channel) * segmentProgress)
+    );
+    circle.style.stroke = `rgb(${rgb.join(', ')})`;
 }
 
 // ===== 사운드 =====
@@ -79,8 +80,12 @@ document.addEventListener('visibilitychange', () => {
 const volumeControl = document.getElementById('volumeControl');
 const volumeIcon = document.getElementById('volumeIcon');
 const volumeBubble = document.getElementById('volumeBubble');
+const screenEffectToggle = document.getElementById('screenEffectToggle');
+const screenEffect = document.getElementById('screenEffect');
+const mainCard = document.querySelector('.main-card');
 let volumeBubbleHideTimeoutId = null;
 const VOLUME_BUBBLE_SHOW_MS = 1500; // 말풍선 표시 후 페이드 아웃까지 유지 시간
+const SCREEN_EFFECT_DURATION_MS = 850;
 
 // 모든 사운드의 볼륨을 한 번에 설정
 function updateAllVolumes() {
@@ -115,6 +120,24 @@ function playVolumeFeedbackSound() {
     lastVolumeFeedbackSoundTime = now;
     playSound(beepSound);
 }
+
+function triggerScreenEffect() {
+    if (!screenEffectToggle.checked) return;
+
+    clearTimeout(screenEffectHideTimeoutId);
+    screenEffect.classList.remove('active');
+    void screenEffect.offsetWidth;
+    screenEffect.classList.add('active');
+    screenEffectHideTimeoutId = setTimeout(() => {
+        screenEffect.classList.remove('active');
+    }, SCREEN_EFFECT_DURATION_MS);
+}
+
+function clearScreenEffect() {
+    clearTimeout(screenEffectHideTimeoutId);
+    screenEffect.classList.remove('active');
+}
+
 // ===== 타이머 표시/계산 =====
 function formatTime(totalSeconds) {
     const minutes = Math.floor(totalSeconds / 60);
@@ -140,23 +163,40 @@ function initializeCountdownDisplay() {
 function saveSettings() {
     const settings = {
         mainDuration: document.getElementById('timerDuration').value,
-        volume: volumeControl.value
+        volume: volumeControl.value,
+        screenEffectEnabled: screenEffectToggle.checked
     };
     localStorage.setItem('mapleTimerSettings', JSON.stringify(settings));
 }
 
 function loadSettings() {
-    const settings = JSON.parse(localStorage.getItem('mapleTimerSettings') || 'null');
+    let settings;
+    try {
+        settings = JSON.parse(localStorage.getItem('mapleTimerSettings') || 'null');
+    } catch (error) {
+        console.error('저장된 설정을 불러오지 못했습니다:', error);
+        localStorage.removeItem('mapleTimerSettings');
+        return;
+    }
+
     if (!settings) return;
 
     if (settings.mainDuration) {
         document.getElementById('timerDuration').value = settings.mainDuration;
         initializeCountdownDisplay();
     }
-    if (settings.volume) {
+    if (settings.volume !== undefined) {
         volumeControl.value = settings.volume;
         updateAllVolumes();
     }
+    if (settings.screenEffectEnabled !== undefined) {
+        screenEffectToggle.checked = settings.screenEffectEnabled;
+    }
+}
+
+function revealSettings() {
+    mainCard.classList.add('settings-ready');
+    mainCard.hidden = false;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -166,10 +206,16 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('timerDuration').focus();
     });
     loadSettings();
+    revealSettings();
 });
 
 document.getElementById('timerDuration').addEventListener('input', () => {
     initializeCountdownDisplay();
+    saveSettings();
+});
+
+screenEffectToggle.addEventListener('change', () => {
+    if (!screenEffectToggle.checked) clearScreenEffect();
     saveSettings();
 });
 
@@ -202,7 +248,9 @@ function startTimer() {
         if (state.isBoundary && completedCycle > lastBeepedCycle) {
             lastBeepedCycle = completedCycle;
             playSound(beepSound);
+            triggerScreenEffect();
         }
+        setProgressColor((elapsedSeconds % specifiedDuration) / specifiedDuration);
         countdownSeconds = state.countdown;
     };
 
@@ -218,13 +266,9 @@ function startTimer() {
 
         const durationMs = specifiedDuration * 1000;
         const remainingMs = durationMs - (totalElapsedTimeMs % durationMs);
-        if (!ringFillAnimationId) setProgress((remainingMs / durationMs) * 100);
+        setProgress((remainingMs / durationMs) * 100);
 
-        // 링 색상 그라데이션 (노랑 → 주황 → 빨강)
-        const t = 1 - (remainingMs / durationMs);
-        const g = Math.round(204 - (127 * t));
-        const b = Math.round(77 * t);
-        circle.style.stroke = `rgb(255, ${g}, ${b})`;
+        setProgressColor(1 - (remainingMs / durationMs));
 
         animationId = requestAnimationFrame(updateUI);
     }
@@ -236,12 +280,9 @@ function stopTimer() {
         cancelAnimationFrame(animationId);
         animationId = null;
     }
-    if (ringFillAnimationId) {
-        cancelAnimationFrame(ringFillAnimationId); // 채우기 애니메이션 중단
-        ringFillAnimationId = null;
-    }
     if (timerWorker) timerWorker.postMessage('stop');
     clearInterval(randomSoundIntervalId);
+    clearScreenEffect();
     circle.style.stroke = '#ffcc00';
 }
 
@@ -249,7 +290,7 @@ function toggleMainTimer() {
     const startButton = document.getElementById('start');
     if (!animationId) {
         startTimer();
-        animateRingFill();
+        setProgress(100);
         startButton.classList.add('active');
         startButton.innerText = "RESET";
         randomSoundIntervalId = setInterval(playRandomBeep2to20, 20000);
