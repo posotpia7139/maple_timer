@@ -33,6 +33,49 @@ function setProgress(percent) {
     circle.style.opacity = percent > 0 ? '1' : '0';
 }
 
+function setTimerAura(progress) {
+    if (!progressEffectToggle.checked) {
+        mainCard.style.setProperty('--aura-alpha', '0');
+        mainCard.style.setProperty('--aura-brightness', '1');
+        return;
+    }
+
+    const elapsedProgress = Math.max(0, Math.min(1, progress));
+    const auraAlpha = Math.pow(elapsedProgress, 2) * 0.95;
+    const colorStops = [
+        { progress: 0, rgb: [255, 204, 0] },
+        { progress: 0.5, rgb: [255, 178, 42] },
+        { progress: 1, rgb: [255, 96, 48] }
+    ];
+    const nextStopIndex = Math.max(1, colorStops.findIndex(stop => elapsedProgress <= stop.progress));
+    const previousStop = colorStops[nextStopIndex - 1];
+    const nextStop = colorStops[nextStopIndex];
+    const segmentProgress = (elapsedProgress - previousStop.progress) /
+        (nextStop.progress - previousStop.progress);
+    const rgb = previousStop.rgb.map((channel, index) =>
+        Math.round(channel + (nextStop.rgb[index] - channel) * segmentProgress)
+    );
+    mainCard.style.setProperty('--aura-alpha', auraAlpha.toFixed(3));
+    mainCard.style.setProperty('--aura-brightness', String(1 + elapsedProgress * 0.18));
+    mainCard.style.setProperty('--aura-rgb', rgb.join(', '));
+}
+
+function setTimerTremor(remainingRatio) {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || !progressEffectToggle.checked || remainingRatio > 0.075) {
+        mainCard.style.transform = '';
+        return;
+    }
+
+    const finalSecondProgress = Math.max(0, Math.min(1, 1 - (remainingRatio / 0.075)));
+    const intensity = 0.35 + (0.65 * Math.pow(finalSecondProgress, 1.35));
+    const frequency = 10 + (18 * intensity);
+    const phase = (Date.now() / 1000) * Math.PI * 2 * frequency;
+    const x = Math.sin(phase) * (0.24 + intensity * 1.76);
+    const y = Math.cos(phase * 1.37) * (0.2 + intensity * 1.36);
+    mainCard.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
+}
+
 function setProgressColor(progress) {
     const colorStops = [
         { progress: 0, rgb: [255, 204, 0] },
@@ -81,6 +124,7 @@ const volumeControl = document.getElementById('volumeControl');
 const volumeIcon = document.getElementById('volumeIcon');
 const volumeBubble = document.getElementById('volumeBubble');
 const screenEffectToggle = document.getElementById('screenEffectToggle');
+const progressEffectToggle = document.getElementById('progressEffectToggle');
 const screenEffect = document.getElementById('screenEffect');
 const mainCard = document.querySelector('.main-card');
 let volumeBubbleHideTimeoutId = null;
@@ -157,6 +201,8 @@ function initializeCountdownDisplay() {
     countdownSeconds = readDuration();
     updateCountdownDisplay();
     setProgress(0); // 시작 전/리셋 후에는 노란 원을 비워 둔다
+    setTimerAura(0);
+    setTimerTremor(1);
 }
 
 // ===== 설정 저장/불러오기 =====
@@ -164,7 +210,8 @@ function saveSettings() {
     const settings = {
         mainDuration: document.getElementById('timerDuration').value,
         volume: volumeControl.value,
-        screenEffectEnabled: screenEffectToggle.checked
+        screenEffectEnabled: screenEffectToggle.checked,
+        progressEffectEnabled: progressEffectToggle.checked
     };
     localStorage.setItem('mapleTimerSettings', JSON.stringify(settings));
 }
@@ -192,6 +239,9 @@ function loadSettings() {
     if (settings.screenEffectEnabled !== undefined) {
         screenEffectToggle.checked = settings.screenEffectEnabled;
     }
+    if (settings.progressEffectEnabled !== undefined) {
+        progressEffectToggle.checked = settings.progressEffectEnabled;
+    }
 }
 
 function revealSettings() {
@@ -216,6 +266,16 @@ document.getElementById('timerDuration').addEventListener('input', () => {
 
 screenEffectToggle.addEventListener('change', () => {
     if (!screenEffectToggle.checked) clearScreenEffect();
+    playSound(resetSound);
+    saveSettings();
+});
+
+progressEffectToggle.addEventListener('change', () => {
+    if (!progressEffectToggle.checked) {
+        setTimerAura(0);
+        setTimerTremor(1);
+    }
+    playSound(resetSound);
     saveSettings();
 });
 
@@ -266,9 +326,12 @@ function startTimer() {
 
         const durationMs = specifiedDuration * 1000;
         const remainingMs = durationMs - (totalElapsedTimeMs % durationMs);
+        const elapsedProgress = 1 - (remainingMs / durationMs);
         setProgress((remainingMs / durationMs) * 100);
 
-        setProgressColor(1 - (remainingMs / durationMs));
+        setProgressColor(elapsedProgress);
+        setTimerAura(elapsedProgress);
+        setTimerTremor(remainingMs / durationMs);
 
         animationId = requestAnimationFrame(updateUI);
     }
@@ -283,6 +346,8 @@ function stopTimer() {
     if (timerWorker) timerWorker.postMessage('stop');
     clearInterval(randomSoundIntervalId);
     clearScreenEffect();
+    setTimerAura(0);
+    setTimerTremor(1);
     circle.style.stroke = '#ffcc00';
 }
 
